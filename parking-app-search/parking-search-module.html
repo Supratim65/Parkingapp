@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Parking Search Module - Extracted</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+
+  <style>
+    :root {
+      --primary: #2c3e50;
+      --secondary: #3498db;
+      --success: #2ecc71;
+      --warning: #f39c12;
+      --danger: #e74c3c;
+      --gray: #95a5a6;
+    }
+
+    * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI', sans-serif; }
+    body { background-color:#f5f7fa; color:var(--dark); line-height:1.6; }
+
+    /* ===== SEARCH BOX STYLES ===== */
+    .search-box { 
+      max-width:600px; 
+      margin:0 auto; 
+      display:flex; 
+      background:white; 
+      border-radius:50px; 
+      overflow:visible; 
+      box-shadow:0 5px 15px rgba(0,0,0,0.2); 
+      position:relative; 
+    }
+    
+    .search-box input { 
+      flex:1; 
+      padding:15px 25px; 
+      border:none; 
+      outline:none; 
+      font-size:1rem; 
+      border-radius:50px; 
+      color:var(--primary); 
+    }
+    
+    .search-box button { 
+      background-color:var(--secondary); 
+      color:white; 
+      border:none; 
+      padding:0 25px; 
+      cursor:pointer; 
+      transition:all .3s; 
+      border-top-right-radius:50px; 
+      border-bottom-right-radius:50px; 
+    }
+    
+    .search-box button:hover { 
+      background-color:var(--primary); 
+    }
+
+    /* ===== SUGGESTIONS DROPDOWN ===== */
+    .suggestions {
+      position:absolute;
+      top:58px;
+      left:0;
+      right:0;
+      background:white;
+      border-radius:10px;
+      box-shadow:0 6px 18px rgba(0,0,0,0.12);
+      max-height:260px;
+      overflow:auto;
+      z-index:1200;
+      border:1px solid #e6e6e6;
+      display:none;
+    }
+
+    .suggestionItem {
+      padding:10px 14px;
+      cursor:pointer;
+      display:flex;
+      align-items:center;
+      gap:10px;
+      font-size:0.95rem;
+      color:var(--primary);
+      transition: background 0.2s;
+    }
+
+    .suggestionItem:hover, 
+    .suggestionItem.active {
+      background:#f3f7fb;
+    }
+
+    .suggestion-sub {
+      font-size:0.82rem;
+      color:var(--gray);
+    }
+
+    /* ===== AVAILABILITY MODAL ===== */
+    #availModal { 
+      display:none; 
+      position:fixed; 
+      inset:0; 
+      z-index:10050; 
+      align-items:center; 
+      justify-content:center; 
+    }
+
+    #availBackdrop { 
+      position:absolute; 
+      inset:0; 
+      background:rgba(0,0,0,0.5); 
+    }
+
+    .avail-card { 
+      position:relative; 
+      background:#fff; 
+      width:420px; 
+      max-width:94%; 
+      border-radius:10px; 
+      box-shadow:0 20px 60px rgba(0,0,0,0.25); 
+      padding:18px; 
+      z-index:10051; 
+    }
+
+    .avail-card h3 { 
+      margin:0 0 8px; 
+      color:var(--primary); 
+    }
+
+    .avail-stats { 
+      display:flex; 
+      gap:14px; 
+      justify-content:space-between; 
+      margin:14px 0; 
+    }
+
+    .avail-box { 
+      flex:1; 
+      border-radius:8px; 
+      padding:14px; 
+      text-align:center; 
+      box-shadow:0 6px 18px rgba(0,0,0,0.06); 
+    }
+
+    .avail-count { 
+      font-size:2.2rem; 
+      font-weight:800; 
+      margin-bottom:6px; 
+    }
+
+    .avail-label { 
+      color:var(--gray); 
+      font-size:0.95rem; 
+    }
+
+    .avail-free { 
+      background:linear-gradient(90deg, rgba(46,204,113,0.08), rgba(46,204,113,0.03)); 
+      border:1px solid rgba(46,204,113,0.12); 
+    }
+    .avail-free .avail-count { color:var(--success); }
+
+    .avail-occupied { 
+      background:linear-gradient(90deg, rgba(231,76,60,0.06), rgba(231,76,60,0.02)); 
+      border:1px solid rgba(231,76,60,0.12); 
+    }
+    .avail-occupied .avail-count { color:var(--danger); }
+
+    .avail-actions { 
+      display:flex; 
+      gap:10px; 
+      justify-content:flex-end; 
+      margin-top:12px; 
+    }
+
+    .btn { 
+      padding:8px 12px; 
+      border-radius:8px; 
+      cursor:pointer; 
+      border:none;
+      font-weight:600;
+      transition: all 0.3s;
+    }
+
+    .btn-secondary { 
+      background:transparent; 
+      border:1px solid #ddd; 
+      color:var(--primary);
+    }
+
+    .btn-primary { 
+      background:var(--secondary); 
+      color:#fff; 
+    }
+
+    .btn:hover { transform:translateY(-2px); }
+
+    /* ===== SIDE PANEL (PLACES & SLOTS) ===== */
+    #locationPanel { 
+      display:none; 
+      position:fixed; 
+      inset:0; 
+      z-index:2000; 
+      pointer-events:none; 
+    }
+
+    #locationPanel.show { 
+      display:block; 
+      pointer-events:auto; 
+    }
+
+    .panel-backdrop { 
+      position:absolute; 
+      inset:0; 
+      background:rgba(0,0,0,0.35); 
+    }
+
+    .panel { 
+      position:fixed; 
+      right:0; 
+      top:0; 
+      height:100vh; 
+      width:420px; 
+      background:#fff; 
+      box-shadow:0 20px 60px rgba(0,0,0,0.2); 
+      z-index:2001; 
+      padding:16px; 
+      display:flex; 
+      flex-direction:column; 
+      transform:translateX(100%); 
+      transition:transform .25s ease; 
+    }
+
+    #locationPanel.show .panel { 
+      transform:translateX(0); 
+    }
+
+    .panel-header {
+      display:flex;
+      align-items:center;
+      gap:8px;
+      justify-content:space-between;
+      margin-bottom:12px;
+      border-bottom:1px solid #eee;
+      padding-bottom:12px;
+    }
+
+    .places-list {
+      display:flex;
+      flex-direction:column;
+      gap:10px;
+      overflow:auto;
+      flex:1;
+    }
+
+    .place-item {
+      padding:12px;
+      border-radius:8px;
+      border:1px solid #eee;
+      cursor:pointer;
+      transition: all 0.2s;
+    }
+
+    .place-item:hover {
+      background:#f5fbff;
+      border-color:var(--secondary);
+    }
+
+    .place-item strong { 
+      display:block;
+      margin-bottom:4px;
+      color:var(--primary);
+    }
+
+    .slots-grid {
+      display:grid;
+      grid-template-columns:repeat(2,1fr);
+      gap:10px;
+      margin-top:12px;
+      flex:1;
+      overflow:auto;
+    }
+
+    .slot-card {
+      padding:10px;
+      border-radius:8px;
+      border:1px solid #eee;
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+      transition: all 0.2s;
+    }
+
+    .slot-free {
+      border-color:var(--success);
+      background: rgba(46,204,113,0.03);
+    }
+
+    .slot-occupied {
+      border-color:var(--danger);
+      background: rgba(231,76,60,0.03);
+    }
+
+    .slot-card strong { 
+      color:var(--primary); 
+      font-weight:700;
+    }
+
+    .slot-actions {
+      display:flex;
+      gap:8px;
+      justify-content:flex-end;
+      margin-top:6px;
+    }
+
+    .slot-actions .btn {
+      padding:6px 10px;
+      font-size:0.9rem;
+    }
+
+    .hero {
+      padding: 80px 0;
+      background: linear-gradient(rgba(44,62,80,0.8), rgba(52,152,219,0.8)), url('https://images.unsplash.com/photo-1547866951-4463f1cade80?ixlib=rb-4.0.3&auto=format&fit=crop&w=1200&q=80');
+      background-size:cover;
+      background-position:center;
+      color:white;
+      text-align:center;
+    }
+
+    .hero h2 { font-size:2.8rem; margin-bottom:20px; }
+    .hero p { font-size:1.2rem; max-width:700px; margin:0 auto 30px; }
+
+    .container { max-width:1200px; margin:0 auto; padding:0 20px; }
+
+    #map { 
+      position:relative;
+      width:100%;
+      height:500px;
+      border-radius:10px;
+      overflow:hidden;
+      margin-top:30px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO SECTION WITH SEARCH -->
+  <section class="hero">
+    <div class="container">
+      <h2>Find & Reserve Parking Spots</h2>
+      <p>Search for parking locations and check real-time availability</p>
+      <div class="search-box">
+        <input id="topSearch" type="text" placeholder="Enter location, area, or parking lot name..." autocomplete="off" aria-autocomplete="list" />
+        <button id="searchBtn"><i class="fas fa-search"></i> Search</button>
+        <!-- SUGGESTIONS DROPDOWN -->
+        <div id="topSuggestions" class="suggestions"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAP CONTAINER -->
+  <section>
+    <div class="container">
+      <div id="map"></div>
+    </div>
+  </section>
+
+  <!-- AVAILABILITY MODAL (BookMyShow-like) -->
+  <div id="availModal" aria-hidden="true">
+    <div id="availBackdrop"></div>
+    <div class="avail-card" role="dialog" aria-modal="true" aria-labelledby="availTitle">
+      <h3 id="availTitle">Availability</h3>
+      <div id="availSummary" style="font-size:0.95rem;color:var(--gray);margin-bottom:8px;"></div>
+
+      <div class="avail-stats">
+        <div class="avail-box avail-free">
+          <div class="avail-count" id="availFreeCount">0</div>
+          <div class="avail-label">Free</div>
+        </div>
+        <div class="avail-box avail-occupied">
+          <div class="avail-count" id="availOccCount">0</div>
+          <div class="avail-label">Occupied</div>
+        </div>
+      </div>
+
+      <div style="font-size:0.9rem;color:var(--gray);">
+        <div id="availPlacesCount">0 places</div>
+      </div>
+
+      <div class="avail-actions">
+        <button id="btnAvailClose" class="btn btn-secondary">Close</button>
+        <button id="btnViewPlaces" class="btn btn-primary">View Places</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDE PANEL (PLACES & SLOTS) -->
+  <div id="locationPanel" aria-hidden="true">
+    <div class="panel-backdrop" id="panelBackdrop"></div>
+    <aside class="panel" role="dialog" aria-labelledby="panelTitle">
+      <div class="panel-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="panelBackBtn" class="btn" style="padding:6px 10px;">← Back</button>
+          <h3 id="panelTitle" style="margin:0;">Location</h3>
+        </div>
+        <button id="panelCloseBtn" class="btn" style="padding:6px 10px;">✕</button>
+      </div>
+
+      <div class="panel-content" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
+        <div id="placesList" class="places-list"></div>
+
+        <div id="slotsView" style="display:none; flex:1; display:flex; flex-direction:column; overflow:hidden;">
+          <h4 id="slotsTitle" style="color:var(--primary); margin-bottom:10px;"></h4>
+          <div id="slotsGrid" class="slots-grid"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <script>
+    /**
+     * ====================================================
+     * PARKING SEARCH MODULE - EXTRACTED FUNCTIONALITY
+     * ====================================================
+     * 
+     * FLOW:
+     * 1. User types in search box
+     * 2. Suggestions appear (places & locations)
+     * 3. User selects option
+     * 4. Availability modal shows (if location has places)
+     * 5. User clicks "View Places"
+     * 6. Side panel opens showing all places
+     * 7. User selects a place
+     * 8. Slots grid shows for that place
+     * 9. User can reserve or locate a slot
+     */
+
+    // ===== DATA: LOCATIONS WITH PLACES & SLOTS =====
+    const locations = [
+      {
+        name: "Barasat Champadali More",
+        sub: "Barasat - North 24 Parganas",
+        lat: 22.7100, lng: 88.4660,
+        places: [
+          {
+            id: 'champadali-mall-area',
+            name: "Sunscity Mall Area",
+            lat: 22.7096, lng: 88.4664,
+            slots: [
+              { id: 'BC-SM-1', identifier: 'SM1', status: 'free', lat:22.70962, lng:88.46645, floor: 'G', section: 'A' },
+              { id: 'BC-SM-2', identifier: 'SM2', status: 'occupied', lat:22.70958, lng:88.46635, floor: 'G', section: 'A' }
+            ]
+          },
+          {
+            id: 'champadali-mioamore',
+            name: "Mio Amore (Cafe) Area",
+            lat: 22.7103, lng: 88.4659,
+            slots: [
+              { id: 'BC-MA-1', identifier: 'MA1', status: 'free', lat:22.71031, lng:88.46592, floor: '1', section: 'B' },
+              { id: 'BC-MA-2', identifier: 'MA2', status: 'free', lat:22.71028, lng:88.46587, floor: '1', section: 'B' }
+            ]
+          }
+        ]
+      },
+      {
+        name: "Ganzi More",
+        sub: "Barasat area",
+        lat: 22.7075, lng: 88.4682,
+        places: [
+          { 
+            id: 'ganzi-market', 
+            name: "Ganzi Market", 
+            lat:22.7072, lng:88.4680, 
+            slots: [
+              { id: 'GM-1', identifier: 'GM1', status: 'occupied', lat:22.70722, lng:88.46803, floor: 'B1', section: 'C' },
+              { id: 'GM-2', identifier: 'GM2', status: 'free', lat:22.70718, lng:88.46802, floor: 'B1', section: 'C' }
+            ] 
+          }
+        ]
+      },
+      {
+        name: "Brainware University",
+        sub: "Barasat, Kolkata",
+        lat: 22.7209, lng: 88.4838,
+        places: [
+          {
+            id: 'brainware-main-gate',
+            name: "Main Gate",
+            lat: 22.7209, lng: 88.4838,
+            slots: [
+              { id: 'BW-MG-1', identifier: 'MG1', status: 'free', lat:22.72092, lng:88.48382, floor: 'Outdoor', section: 'A' },
+              { id: 'BW-MG-2', identifier: 'MG2', status: 'occupied', lat:22.72095, lng:88.48385, floor: 'Outdoor', section: 'A' }
+            ]
+          }
+        ]
+      }
+    ];
+
+    // ===== MAP SETUP =====
+    const map = L.map('map', { zoomControl: true }).setView([22.7100, 88.4660], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    // ===== DOM ELEMENTS =====
+    const topSearch = document.getElementById('topSearch');
+    const topSuggestions = document.getElementById('topSuggestions');
+    const searchBtn = document.getElementById('searchBtn');
+
+    const availModal = document.getElementById('availModal');
+    const availBackdrop = document.getElementById('availBackdrop');
+    const availFreeCount = document.getElementById('availFreeCount');
+    const availOccCount = document.getElementById('availOccCount');
+    const availPlacesCount = document.getElementById('availPlacesCount');
+    const btnAvailClose = document.getElementById('btnAvailClose');
+    const btnViewPlaces = document.getElementById('btnViewPlaces');
+
+    const locationPanel = document.getElementById('locationPanel');
+    const panelBackdrop = document.getElementById('panelBackdrop');
+    const panelTitle = document.getElementById('panelTitle');
+    const placesListEl = document.getElementById('placesList');
+    const slotsViewEl = document.getElementById('slotsView');
+    const slotsGridEl = document.getElementById('slotsGrid');
+    const slotsTitleEl = document.getElementById('slotsTitle');
+    const panelCloseBtn = document.getElementById('panelCloseBtn');
+    const panelBackBtn = document.getElementById('panelBackBtn');
+
+    // ===== STATE =====
+    let activeSuggestion = -1;
+    let currentSuggestionList = [];
+    let suggestionStack = [];
+    let lastAvailLocation = null;
+    let placeSlotLayer = null;
+
+    // ===== HELPER: Escape HTML =====
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[m]));
+    }
+
+    // ===== STEP 1: RENDER SUGGESTIONS =====
+    /**
+     * Renders suggestions dropdown with optional back button
+     * Shows list of locations/places that match search
+     */
+    function renderSuggestions(list, title = null, showBack = false) {
+      currentSuggestionList = list || [];
+      activeSuggestion = -1;
+      
+      if (!list || list.length === 0) {
+        topSuggestions.style.display = 'none';
+        topSuggestions.innerHTML = '';
+        return;
+      }
+
+      const html = [];
+      
+      // Add header with optional back button
+      if (title) {
+        html.push(`
+          <div style="padding:8px 12px; border-bottom:1px solid #eee; display:flex; align-items:center; justify-content:space-between; background:#fafafa">
+            <div style="font-weight:700">${escapeHtml(title)}</div>
+            ${showBack ? `<button id="suggBackBtn" style="background:none; border:0; color:var(--secondary); cursor:pointer; font-weight:700">Back</button>` : ''}
+          </div>
+        `);
+      }
+
+      // Add each suggestion item
+      list.forEach((loc, idx) => {
+        const hasChildren = (loc.places && loc.places.length) || (loc.children && loc.children.length);
+        const rightIcon = hasChildren ? '<i class="fas fa-chevron-right" style="opacity:.6"></i>' : '';
+        
+        html.push(`
+          <div class="suggestionItem" data-idx="${idx}" tabindex="-1">
+            <div style="flex:1">
+              <div style="font-weight:600;">${escapeHtml(loc.name)}</div>
+              <div class="suggestion-sub">${escapeHtml(loc.sub || '')}</div>
+            </div>
+            <div style="margin-left:8px">${rightIcon}</div>
+          </div>
+        `);
+      });
+
+      topSuggestions.innerHTML = html.join('');
+      topSuggestions.style.display = 'block';
+
+      // Click handlers for each suggestion
+      topSuggestions.querySelectorAll('.suggestionItem').forEach(el => {
+        el.addEventListener('click', () => {
+          const idx = parseInt(el.getAttribute('data-idx'));
+          handleSuggestionClick(currentSuggestionList[idx]);
+        });
+      });
+
+      // Back button handler
+      const backBtn = document.getElementById('suggBackBtn');
+      if (backBtn) {
+        backBtn.addEventListener('click', () => {
+          if (suggestionStack.length > 0) {
+            const prev = suggestionStack.pop();
+            renderSuggestions(prev.list, prev.title, suggestionStack.length > 0);
+          } else {
+            renderSuggestions(locations);
+          }
+        });
+      }
+    }
+
+    // ===== STEP 2: HANDLE SUGGESTION SELECTION =====
+    /**
+     * When user clicks a suggestion:
+     * - If it's a location with places -> show availability modal
+     * - If it's a simple location -> zoom to map
+     */
+    function handleSuggestionClick(item) {
+      // If location has places -> show availability summary modal
+      if (item.places && item.places.length) {
+        openAvailabilityModal(item);
+        topSuggestions.style.display = 'none';
+        return;
+      }
+
+      // Otherwise zoom to location on map
+      if (item.lat && item.lng && !item.places) {
+        topSearch.value = item.name;
+        topSuggestions.style.display = 'none';
+        map.setView([item.lat, item.lng], item.zoom || 16);
+        L.popup()
+          .setLatLng([item.lat, item.lng])
+          .setContent(`<strong>${item.name}</strong><br/><span style="font-size:0.9rem;color:#666;">${item.sub || ''}</span>`)
+          .openOn(map);
+        return;
+      }
+    }
+
+    // ===== STEP 3: AVAILABILITY MODAL =====
+    /**
+     * Shows summary of availability (BookMyShow-like):
+     * - Total free slots
+     * - Total occupied slots
+     * - Number of places
+     * - "View Places" button to see details
+     */
+    function openAvailabilityModal(location) {
+      lastAvailLocation = location;
+      
+      const title = document.getElementById('availTitle');
+      const summary = document.getElementById('availSummary');
+      const placesCount = document.getElementById('availPlacesCount');
+      
+      title.textContent = `${location.name} — Availability`;
+
+      // Calculate totals across all places & slots
+      let free = 0, occ = 0, places = 0;
+      if (location.places && location.places.length) {
+        places = location.places.length;
+        location.places.forEach(p => {
+          if (p.slots && p.slots.length) {
+            p.slots.forEach(s => {
+              if (s.status === 'free') free++;
+              else occ++;
+            });
+          }
+        });
+      }
+
+      availFreeCount.textContent = free;
+      availOccCount.textContent = occ;
+      placesCount.textContent = `${places} place${places !== 1 ? 's' : ''}`;
+      summary.textContent = `Tap "View Places" to see individual places & slots for ${location.name}.`;
+
+      availModal.style.display = 'flex';
+      availModal.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeAvailabilityModal() {
+      availModal.style.display = 'none';
+      availModal.setAttribute('aria-hidden', 'true');
+    }
+
+    // ===== STEP 4: LOCATION PANEL (PLACES) =====
+    /**
+     * Opens side panel showing all places for a location
+     * User can click a place to see its slots
+     */
+    function openLocationPanel(location, highlightPlaceId = null) {
+      locationPanel.style.display = 'block';
+      setTimeout(() => locationPanel.classList.add('show'), 10);
+      locationPanel.setAttribute('aria-hidden', 'false');
+
+      panelTitle.textContent = location.name + ' — Places';
+      slotsViewEl.style.display = 'none';
+      placesListEl.style.display = 'block';
+      placesListEl.innerHTML = '';
+
+      if (!location.places || location.places.length === 0) {
+        placesListEl.innerHTML = `<div style="color:var(--gray)">No places recorded for this location.</div>`;
+        return;
+      }
+
+      // Render each place as selectable item
+      location.places.forEach(place => {
+        const div = document.createElement('div');
+        div.className = 'place-item';
+        div.innerHTML = `
+          <strong>${place.name}</strong>
+          <div class="suggestion-sub">${place.slots ? place.slots.length + ' slots' : ''}</div>
+        `;
+        div.onclick = () => renderSlotsForPlace(place, location);
+        placesListEl.appendChild(div);
+      });
+
+      // If specific place provided, show its slots directly
+      if (highlightPlaceId) {
+        const p = location.places.find(x => x.id === highlightPlaceId);
+        if (p) renderSlotsForPlace(p, location);
+      }
+    }
+
+    function closeLocationPanel() {
+      locationPanel.classList.remove('show');
+      setTimeout(() => {
+        locationPanel.style.display = 'none';
+        locationPanel.setAttribute('aria-hidden', 'true');
+      }, 260);
+      
+      // Clean up map layer
+      if (placeSlotLayer) {
+        map.removeLayer(placeSlotLayer);
+        placeSlotLayer = null;
+      }
+    }
+
+    // ===== STEP 5: SLOTS GRID (SELECT PARKING SPOT) =====
+    /**
+     * Shows all slots for a selected place
+     * Each slot shows:
+     * - Slot ID (e.g., "SM1", "MA2")
+     * - Floor & Section
+     * - Status (free/occupied)
+     * - Reserve or Locate buttons
+     */
+    function renderSlotsForPlace(place, parentLocation) {
+      placesListEl.style.display = 'none';
+      slotsViewEl.style.display = 'flex';
+      slotsTitleEl.textContent = `${place.name} — Parking Slots`;
+      slotsGridEl.innerHTML = '';
+
+      // Get slots for this place
+      const slots = (place.slots && place.slots.length) ? place.slots : [];
+
+      if (slots.length === 0) {
+        slotsGridEl.innerHTML = `<div style="color:var(--gray)">No slots found for this place.</div>`;
+        return;
+      }
+
+      // Render slots grid
+      slots.forEach(slot => {
+        const el = document.createElement('div');
+        el.className = 'slot-card ' + (slot.status === 'free' ? 'slot-free' : 'slot-occupied');
+        
+        el.innerHTML = `
+          <div style="font-weight:700">${slot.identifier || slot.id}</div>
+          <div class="suggestion-sub">${slot.floor ? (slot.floor + ' • ' + (slot.section || '')) : ''}</div>
+          <div>Status: <strong>${slot.status}</strong></div>
+          <div class="slot-actions">
+            ${slot.status === 'free' 
+              ? `<button class="btn btn-primary btn-reserve">Reserve</button>` 
+              : `<button class="btn" disabled>Occupied</button>`
+            }
+            <button class="btn btn-secondary btn-locate">Locate</button>
+          </div>
+        `;
+
+        // Reserve button handler
+        const reserveBtn = el.querySelector('.btn-reserve');
+        if (reserveBtn) {
+          reserveBtn.addEventListener('click', () => {
+            if (confirm(`Reserve slot ${slot.identifier} at ${parentLocation.name}?`)) {
+              slot.status = 'occupied';
+              alert(`✓ Slot ${slot.identifier} reserved!`);
+              renderSlotsForPlace(place, parentLocation);
+            }
+          });
+        }
+
+        // Locate button handler
+        const locateBtn = el.querySelector('.btn-locate');
+        if (locateBtn) {
+          locateBtn.addEventListener('click', () => {
+            if (slot.lat && slot.lng) {
+              map.setView([slot.lat, slot.lng], 18);
+              L.popup()
+                .setLatLng([slot.lat, slot.lng])
+                .setContent(`<strong>${slot.identifier}</strong><br/>${parentLocation.name}<br/>${place.name}`)
+                .openOn(map);
+            } else {
+              alert('Location data not available');
+            }
+          });
+        }
+
+        slotsGridEl.appendChild(el);
+
+        // Add slot marker to map
+        if (slot.lat && slot.lng) {
+          if (!placeSlotLayer) placeSlotLayer = L.layerGroup().addTo(map);
+          
+          const color = slot.status === 'free' ? '#2ecc71' : '#e74c3c';
+          const marker = L.circleMarker([slot.lat, slot.lng], {
+            radius: 8,
+            color: color,
+            fillColor: color,
+            fillOpacity: 0.9
+          });
+          
+          marker.bindTooltip(slot.identifier);
+          marker.on('click', () => {
+            map.setView([slot.lat, slot.lng], 18);
+          });
+          
+          placeSlotLayer.addLayer(marker);
+        }
+      });
+    }
+
+    // ===== SEARCH INPUT HANDLERS =====
+
+    // Real-time search with suggestions
+    topSearch.addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      suggestionStack = [];
+
+      if (!q) {
+        renderSuggestions([]);
+        return;
+      }
+
+      // Filter locations by name/description
+      const filtered = locations.filter(l => 
+        l.name.toLowerCase().includes(q) || 
+        (l.sub && l.sub.toLowerCase().includes(q))
+      );
+
+      // Also search within places
+      const extraPlaces = [];
+      locations.forEach(l => {
+        if (!l.places) return;
+        l.places.forEach(p => {
+          if (p.name.toLowerCase().includes(q)) {
+            extraPlaces.push({ 
+              ...p, 
+              parent: l.name, 
+              sub: l.name,
+              isPlace: true 
+            });
+          }
+        });
+      });
+
+      const merged = [...filtered, ...extraPlaces].slice(0, 20);
+      renderSuggestions(merged);
+    });
+
+    // Keyboard navigation in suggestions
+    topSearch.addEventListener('keydown', (e) => {
+      const items = topSuggestions.querySelectorAll('.suggestionItem');
+      if (topSuggestions.style.display === 'none' || items.length === 0) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        activeSuggestion = Math.min(activeSuggestion + 1, items.length - 1);
+        items.forEach((it, i) => it.classList.toggle('active', i === activeSuggestion));
+        items[activeSuggestion]?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        activeSuggestion = Math.max(activeSuggestion - 1, 0);
+        items.forEach((it, i) => it.classList.toggle('active', i === activeSuggestion));
+        items[activeSuggestion]?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (activeSuggestion >= 0 && items[activeSuggestion]) {
+          items[activeSuggestion].click();
+        } else {
+          searchBtn.click();
+        }
+      } else if (e.key === 'Escape') {
+        topSuggestions.style.display = 'none';
+      }
+    });
+
+    // Close suggestions when clicking outside
+    document.addEventListener('click', (ev) => {
+      if (!document.querySelector('.search-box')?.contains(ev.target)) {
+        topSuggestions.style.display = 'none';
+      }
+    });
+
+    // Search button click
+    searchBtn.addEventListener('click', () => {
+      const q = topSearch.value.trim().toLowerCase();
+      if (!q) {
+        map.setView([22.7100, 88.4660], 14);
+        return;
+      }
+
+      // Deep search function
+      function deepFind(list, query) {
+        for (const item of list) {
+          if (item.name.toLowerCase().includes(query) || 
+              (item.sub && item.sub.toLowerCase().includes(query))) {
+            return item;
+          }
+          
+          if (item.places) {
+            for (const p of item.places) {
+              if (p.name.toLowerCase().includes(query)) {
+                return { ...p, parent: item.name, parentObj: item };
+              }
+            }
+          }
+        }
+        return null;
+      }
+
+      const found = deepFind(locations, q);
+      if (found) {
+        // If found has places -> show availability modal
+        if (found.places) {
+          openAvailabilityModal(found);
+          return;
+        }
+
+        // If found is a place -> open panel with that place
+        if (found.parentObj) {
+          openLocationPanel(found.parentObj, found.id);
+          return;
+        }
+
+        // Otherwise zoom to location
+        if (found.lat && found.lng) {
+          map.setView([found.lat, found.lng], found.zoom || 16);
+          L.popup()
+            .setLatLng([found.lat, found.lng])
+            .setContent(`<strong>${found.name}</strong>`)
+            .openOn(map);
+          return;
+        }
+      }
+
+      alert('No matching location found. Try "Barasat", "Brainware", "Ganzi", etc.');
+    });
+
+    // ===== MODAL & PANEL CONTROLS =====
+
+    btnAvailClose.addEventListener('click', closeAvailabilityModal);
+    availBackdrop.addEventListener('click', closeAvailabilityModal);
+
+    btnViewPlaces.addEventListener('click', () => {
+      if (lastAvailLocation) {
+        openLocationPanel(lastAvailLocation);
+      }
+      closeAvailabilityModal();
+    });
+
+    panelCloseBtn.addEventListener('click', closeLocationPanel);
+    panelBackdrop.addEventListener('click', closeLocationPanel);
+
+    panelBackBtn.addEventListener('click', () => {
+      slotsViewEl.style.display = 'none';
+      placesListEl.style.display = 'flex';
+      
+      if (placeSlotLayer) {
+        map.removeLayer(placeSlotLayer);
+        placeSlotLayer = null;
+      }
+    });
+  </script>
+</body>
+</html>
